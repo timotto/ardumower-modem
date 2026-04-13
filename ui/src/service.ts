@@ -193,7 +193,7 @@ const fillSecrets = (s: Settings) => {
   else s.mqtt.password = ''
 }
 
-export interface ErrorDetails {
+export class ErrorDetails {
   action?: string
   error: string
 }

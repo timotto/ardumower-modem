@@ -49,8 +49,9 @@ namespace ArduMower
 
       private:
         AsyncWebServerRequest *request;
-        const uint32_t timeReceiveHttpRequest;
+        AsyncWebServerRequestPtr serialRequest;
         bool _done;
+        const uint32_t timeReceiveHttpRequest;
         void parseHttpRequestBody();
         void readHttpRequestBody();
         void trimHttpRequestBody();
@@ -68,13 +69,14 @@ namespace ArduMower
       std::list<Http::CommandRequest *> _queue;
       SemaphoreHandle_t _lock;
       uint32_t requestId;
-
+    
       void handleCommandRequest(AsyncWebServerRequest *request);
       void handleCommandRequestBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total);
       void handleCORSPreflightRequest(AsyncWebServerRequest *request);
       void apiReboot(AsyncWebServerRequest *request);
+      void apiMowerReboot(AsyncWebServerRequest *request);
       void handleRootRequest(AsyncWebServerRequest *request);
-
+      
       void enqueueRequest(Http::CommandRequest *req);
       bool queueIsFull();
       void processQueue();

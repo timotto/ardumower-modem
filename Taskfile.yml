@@ -10,14 +10,15 @@ dotenv: ['.env']
 tasks:
   clean:
     cmds:
-    - rm -rf build
-  
+    - rm -rf ui/build
+
   build-ui:
     cmds:
     - npm run build
     dir: ui
     generates:
-    - public/build/**/*
+    - build/**/*
+    #- public/build/**/*
     sources:
     - public/index.html
     - public/smui.css
@@ -25,6 +26,19 @@ tasks:
     - package.json
     - rollup.config.js
   
+  debug-ui:
+    cmds:
+    - npm run dev
+    dir: ui
+    generates:
+    - build/**/*
+    sources:
+    - public/index.html
+    - public/smui.css
+    - src/**/*
+    - package.json
+    - rollup.config.js
+
   package-ui:
     cmds:
     - go run .
@@ -34,7 +48,7 @@ tasks:
     generates:
     - ../../src/asset_bundle.h
     sources:
-    - ../../ui/public/**/*
+    - ../../ui/build/**/*
     - ./**/*
 
   compile:
@@ -58,6 +72,11 @@ tasks:
     vars:
       VARIANT: '{{default "ESP_MODEM_APP" .VARIANT}}'
 
+  compile-with-ps4:
+    cmds:
+    - pio run
+    deps: [task: package-ui]
+    
   build:
     deps:
     - task: package-ui
@@ -75,6 +94,12 @@ tasks:
     cmds:
     - task: compile
       vars: {VARIANT: ESP_MODEM_SIM}
+
+  build-firmware-with-ps4:
+    cmds:
+    - task: compile-with-ps4
+      vars: {VARIANT: ESP_MODEM_APP}
+
 
   build-test:
     cmds:
@@ -165,7 +190,28 @@ tasks:
         --data-binary @ardumower-modem.bin
     deps: [task: build-firmware]
     dir: build
+
+  ota-with-ps4:
+    cmds:
+    - |
+      curl ${ESP_DEV_IP}/api/modem/ota/post \
+        -v \
+        -u "${ESP_DEV_CREDS}" \
+        -X POST \
+        -H 'Content-type: application/binary' \
+        --data-binary @.pio/build/esp32/firmware.bin
+    deps: [task: build-firmware-with-ps4]
   
+  ota-sim-with-ps4:
+    cmds:
+    - |
+      curl ${ESP_DEV_IP}/api/modem/ota/upload \
+        -v \
+        -u "${ESP_DEV_CREDS}" \
+        -X POST \
+        -H 'Content-type: application/binary' \
+        --data-binary @.pio/build/esp32/firmware.bin 
+    
   monitor:
     # Ctrl-a Ctrl-\ terminates GNU screen
     cmds:

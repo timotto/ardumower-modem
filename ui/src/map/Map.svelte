@@ -22,8 +22,8 @@
   }
 
   let edit = false;
-  let selectedIndex = -1;
-  let editItemId: null | string = null;
+  let selectedId: string | null = null;
+  let editItemId: string | null = null;
   let editItems: EditItem[] = [];
 
   let editPoint = false;
@@ -42,27 +42,30 @@
       text: textPrefix + index,
     });
 
-  $: editItems = [
-    $MapStore.map.perimeter.points.map(
-      pointsToEditItem("map-0-perimeter-point-", "Perimeter point #")
-    ),
-    pointsToEdges($MapStore.map.perimeter.points).map(
-      edgesToEditItem("map-0-perimeter-edge-", "Perimeter edge #")
-    ),
-    ...$MapStore.map.exclusions.map((e, i) => [
-      ...e.points.map(
-        pointsToEditItem(
-          `map-0-exclusion-${i}-point-`,
-          `Exclution #${i} point #`
-        )
-      ),
-      ...pointsToEdges(e.points).map(
-        edgesToEditItem(`map-0-exclusion-${i}-edge-`, `Exclusion #${i} edge #`)
-      ),
-    ]),
-  ].reduce((a, b) => [...a, ...b], []);
 
-  function shouldFilterItem(item, value) {
+  $: editItems = $MapStore && $MapStore.map
+    ? [
+        $MapStore.map.perimeter.points.map(
+          pointsToEditItem("map-0-perimeter-point-", "Perimeter point #")
+        ),
+        pointsToEdges($MapStore.map.perimeter.points).map(
+          edgesToEditItem("map-0-perimeter-edge-", "Perimeter edge #")
+        ),
+        ...$MapStore.map.exclusions.map((e, i) => [
+          ...e.points.map(
+            pointsToEditItem(
+              `map-0-exclusion-${i}-point-`,
+              `Exclution #${i} point #`
+            )
+          ),
+          ...pointsToEdges(e.points).map(
+            edgesToEditItem(`map-0-exclusion-${i}-edge-`, `Exclusion #${i} edge #`)
+          ),
+        ]),
+      ].reduce((a, b) => [...a, ...b], [])
+    : [];
+
+  function shouldFilterItem(item: EditItem, value: string) {
     if (!value) return true;
     return item.text.toLowerCase().includes(value.toLowerCase());
   }
@@ -83,6 +86,23 @@
     editItemId = null;
   }
 
+  function onDeleteClick() {  
+    if (editItemId != null) {    
+      if (editPoint) {
+        let index = parseInt(editItemId.replace(/.*-point-([0-9]+)/, "$1"));
+        if (editItemId.indexOf("-perimeter-") !== -1) {
+          $MapStore.map.perimeter.points.splice(index, 1);
+          console.log("delete point", editItemId, index, $MapStore.map.perimeter.points);
+        } else {
+          let exclusion = parseInt(editItemId.replace(/.*-exclusion-([0-9]+).*/, "$1"));
+          $MapStore.map.exclusions[exclusion].points.splice(index, 1);
+          console.log("delete point", editItemId, index, $MapStore.map.perimeter.points);
+        }
+        $MapStore.map.perimeter = $MapStore.map.perimeter;
+      }
+    }
+  }
+
   function omg(item: null | string) {
     if (item == uiEditId) return;
 
@@ -92,7 +112,7 @@
       .map((item, index) => (item.id === editItemId ? index : -1))
       .reduce((a, b) => (a > b ? a : b), -1);
 
-    selectedIndex = editItemIndex;
+    selectedId = editItemIndex > -1 ? editItems[editItemIndex].id : null;
     updateButtonAvailability();
   }
 
@@ -110,7 +130,7 @@
           disabled={!edit}
           placeholder="Select item to edit"
           items={editItems}
-          bind:selectedIndex
+          bind:selectedId
           on:select={selectEditItem}
           on:clear={clearEditItem}
           {shouldFilterItem}
@@ -126,26 +146,29 @@
         <Button
           kind="danger"
           size="small"
-          disabled={!edit || selectedIndex === -1}>Delete</Button
+          disabled={!edit || selectedId === null}
+          on:click={onDeleteClick}>Delete</Button
         >
         <!-- </ButtonSet> -->
       </Column>
     </Row>
   </Grid>
   <Canvas>
-    <Perimeter
-      value={$MapStore.map.perimeter}
-      perimiterId="map-0-perimeter"
-      {edit}
-      bind:editItemId
-    />
-    {#each $MapStore.map.exclusions as exclusion, index}
-      <Exclusion
-        value={exclusion}
-        exclusionId={"map-0-exclusion-" + index}
+    {#if $MapStore && $MapStore.map}
+      <Perimeter
+        value={$MapStore.map.perimeter}
+        perimiterId="map-0-perimeter"
         {edit}
         bind:editItemId
       />
-    {/each}
+      {#each $MapStore.map.exclusions as exclusion, index}
+        <Exclusion
+          value={exclusion}
+          exclusionId={"map-0-exclusion-" + index}
+          {edit}
+          bind:editItemId
+        />
+      {/each}
+    {/if}
   </Canvas>
 </main>

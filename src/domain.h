@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 #include <inttypes.h>
+#include <ArduinoJson.h>
+#include "mower_map.h"
 
 namespace ArduMower
 {
@@ -12,12 +14,13 @@ namespace ArduMower
       class Properties
       {
       public:
-        uint32_t timestamp;
+        uint32_t timestamp = 0;
         String firmware;
         String version;
 
         bool operator==(const Properties &other);
         bool operator!=(const Properties &other) { return !(*this == other); }
+        void marshal(const JsonObject &o) const;
       };
 
       namespace Stats
@@ -29,6 +32,7 @@ namespace ArduMower
 
           bool operator==(const Durations &other);
           bool operator!=(const Durations &other) { return !(*this == other); }
+          void marshal(const JsonObject &o) const;
         };
 
         class Recoveries
@@ -40,6 +44,7 @@ namespace ArduMower
 
           bool operator==(const Recoveries &other);
           bool operator!=(const Recoveries &other) { return !(*this == other); }
+          void marshal(const JsonObject &o) const;
         };
 
         class Obstacles
@@ -52,6 +57,7 @@ namespace ArduMower
 
           bool operator==(const Obstacles &other);
           bool operator!=(const Obstacles &other) { return !(*this == other); }
+          void marshal(const JsonObject &o) const;
         };
 
         class Stats
@@ -75,6 +81,7 @@ namespace ArduMower
 
           bool operator==(const Stats &other);
           bool operator!=(const Stats &other) { return !(*this == other); }
+          void marshal(const JsonObject &o) const;
         };
       }
 
@@ -90,6 +97,7 @@ namespace ArduMower
 
           bool operator==(const Point &other);
           bool operator!=(const Point &other) { return !(*this == other); }
+          void marshal(const JsonObject &o) const;
         };
 
         class Position : public Point
@@ -109,6 +117,7 @@ namespace ArduMower
 
           bool operator==(const Position &other);
           bool operator!=(const Position &other) { return !(*this == other); }
+          void marshal(const JsonObject &o) const;
         };
 
         class State
@@ -128,6 +137,13 @@ namespace ArduMower
           float motorLeftMah;
           float motorRightMah;
 
+          static const byte jobDescLen = 5;
+          static const char* jobDesc[jobDescLen];
+
+          static const byte posSolutionDescLen = 3;
+          static const char* posSolutionDesc[posSolutionDescLen];
+
+
           State()
               : batteryVoltage(0), job(0), sensor(0), amps(0), mapCrc(0), temperature(0), chargingMah(0), motorMowMah(0), motorLeftMah(0), motorRightMah(0)
           {
@@ -135,12 +151,14 @@ namespace ArduMower
 
           bool operator==(const State &other);
           bool operator!=(const State &other) { return !(*this == other); }
+          void marshal(const JsonObject &o) const;
         };
       }
 
       class DesiredState
       {
       public:
+        uint32_t timestamp;
         float speed;
         bool mowerMotorEnabled;
         bool finishAndRestart;
@@ -148,6 +166,7 @@ namespace ArduMower
         int fixTimeout;
 
         DesiredState() : speed(0), mowerMotorEnabled(false), finishAndRestart(false), op(-1), fixTimeout(-1){};
+        void marshal(const JsonObject &o) const;
       };
 
       class StateSource
@@ -162,20 +181,36 @@ namespace ArduMower
         virtual ArduMower::Domain::Robot::Stats::Stats *statsP() = 0;
         virtual ArduMower::Domain::Robot::Properties *propsP() = 0;
         virtual DesiredState *desiredStateP() = 0;
+
+        virtual ArduMower::Domain::Robot::MowerMap mowerMap() = 0;
       };
 
       class CommandExecutor
       {
       public:
+
+        virtual bool changeSpeed(float speed) = 0;
+        virtual bool dock() = 0;
+        virtual bool finishAndRestartEnabled(bool enabled) = 0;
+        virtual bool mowerEnabled(bool enabled) = 0;
+        virtual bool setFixTimeout(int timeout) = 0;
+        virtual bool setWaypoint(float waypoint) = 0;
+        virtual bool skipWaypoint() = 0;
         virtual bool start() = 0;
         virtual bool stop() = 0;
-        virtual bool dock() = 0;
-        virtual bool changeSpeed(float speed) = 0;
-        virtual bool mowerEnabled(bool enabled) = 0;
+        virtual bool sonarEnabled(bool enabled) = 0;
 
         virtual bool requestVersion() = 0;
         virtual bool requestStatus() = 0;
         virtual bool requestStats() = 0;
+
+        virtual bool manualDrive(float linear, float angular) = 0;
+
+        virtual bool reboot() = 0;
+        virtual bool rebootGPS() = 0;
+        virtual bool powerOff() = 0;
+
+        virtual bool customCmd(String cmd) = 0;
       };
     }
   }

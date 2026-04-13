@@ -9,8 +9,8 @@ Http::CommandRequest::CommandRequest(
     Metrics *metrics,
     AsyncWebServerRequest *_request,
     const uint32_t timeNow)
-    : id(_id), _metrics(metrics), request(_request), timeReceiveHttpRequest(timeNow), state(0), _done(false),
-      httpRequestBody(""), routerResponse("")
+    : _metrics(metrics), id(_id), state(0), httpRequestBody(""), routerResponse(""), request(_request), _done(false), 
+      timeReceiveHttpRequest(timeNow)
 {
   parseHttpRequestBody();
 }
@@ -25,7 +25,7 @@ bool Http::CommandRequest::done(const uint32_t now)
 
 bool Http::CommandRequest::timeout(const uint32_t now)
 {
-  if (now - timeReceiveHttpRequest < 1000)
+  if (now - timeReceiveHttpRequest < 2000)
     return false;
 
   _done = true;
@@ -37,6 +37,7 @@ bool Http::CommandRequest::timeout(const uint32_t now)
 void Http::CommandRequest::parseHttpRequestBody()
 {
   Log(DBG, "Http::CommandRequest::parseHttpRequestBody");
+  serialRequest = request->pause();
   readHttpRequestBody();
   trimHttpRequestBody();
   validateHttpRequestBody();
@@ -47,6 +48,8 @@ void Http::CommandRequest::readHttpRequestBody()
   if (request->_tempObject)
   {
     httpRequestBody = (char*)request->_tempObject;
+    free(request->_tempObject);
+    request->_tempObject = nullptr;
     return;
   }
 
@@ -71,8 +74,11 @@ void Http::CommandRequest::validateHttpRequestBody()
 
 void Http::CommandRequest::reject(int code, String text)
 {
+  Log(DBG, "Http::CommandRequest::reject code=%d %s", code, text.c_str());
+
   _done = true;
-  respondWithCors(request, code, "text/plain", text);
+  auto request = serialRequest.lock();
+  respondWithCors(request.get(), code, "text/plain", text);
   _metrics->countStatusCode(code);
 }
 
@@ -83,6 +89,7 @@ void Http::CommandRequest::onRouterResponse(String response)
   response += "\r\n";
   _done = true;
 
-  respondWithCors(request, 200, "text/html; charset=UTF-8", response);
+  auto request = serialRequest.lock();
+  respondWithCors(request.get(), 200, "text/html; charset=UTF-8", response);
   _metrics->countStatusCode(200);
 }

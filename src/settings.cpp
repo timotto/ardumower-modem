@@ -6,6 +6,8 @@
 #include <ArduinoJson.h>
 #include <SPIFFS.h>
 #include <string.h>
+#include "esp_bt_main.h"
+#include "esp_bt_device.h"
 
 using namespace ArduMower::Modem::Settings;
 
@@ -16,6 +18,7 @@ const char * _t_general = "general";
 const char * _t_web = "web";
 const char * _t_wifi = "wifi";
 const char * _t_bluetooth = "bluetooth";
+const char * _t_ps4controller = "ps4controller";
 const char * _t_mqtt = "mqtt";
 const char * _t_prometheus = "prometheus";
 
@@ -35,12 +38,15 @@ const char * _t_encryption = "encryption";
 const char * _t_protected = "protected";
 const char * _t_pin_enabled = "pin_enabled";
 const char * _t_pin = "pin";
+const char * _t_use_ps4_mac = "use_ps4_mac";
+const char * _t_ps4_mac = "ps4_mac";
 const char * _t_prefix = "prefix";
 const char * _t_server = "server";
 const char * _t_publish_status = "publish_status";
 const char * _t_publish_format = "publish_format";
 const char * _t_publish_interval = "publish_interval";
 const char * _t_ha = "ha";
+const char * _t_iob = "iob";
 const char * _t_json = "json";
 const char * _t_text = "text";
 const char * _t_both = "both";
@@ -48,6 +54,8 @@ const char * _t_git_hash = "git_hash";
 const char * _t_git_time = "git_time";
 const char * _t_git_tag = "git_tag";
 const char * _t_uptime = "uptime";
+const char * _t_bt_mac = "bt_mac";
+const char * _t_terminal_available = "terminal_available";
 const char * _t_has_sta_psk = "has_sta_psk";
 const char * _t_has_ap_psk = "has_ap_psk";
 const char * _t_has_password = "has_password";
@@ -84,7 +92,7 @@ void Settings::begin()
   file = SPIFFS.open(filename.c_str());
 #endif
 
-  DynamicJsonDocument doc(1024);
+  DynamicJsonDocument doc(1120);
   auto err = deserializeJson(doc, file);
 
   if (err != DeserializationError::Ok)
@@ -142,6 +150,9 @@ void Settings::marshal(const JsonObject &o) const
   web.marshal(o.createNestedObject(_t_web));
   wifi.marshal(o.createNestedObject(_t_wifi));
   bluetooth.marshal(o.createNestedObject(_t_bluetooth));
+#ifdef ENABLE_PS4_CONTROLLER
+  ps4controller.marshal(o.createNestedObject(_t_ps4controller));
+#endif
   mqtt.marshal(o.createNestedObject(_t_mqtt));
   prometheus.marshal(o.createNestedObject(_t_prometheus));
 }
@@ -173,6 +184,9 @@ bool Settings::unmarshal(const JsonObject &o)
   mustContainAndSucceed("Settings", o, _t_web, web.unmarshal(o[_t_web]));
   mustContainAndSucceed("Settings", o, _t_wifi, wifi.unmarshal(o[_t_wifi]));
   mustContainAndSucceed("Settings", o, _t_bluetooth, bluetooth.unmarshal(o[_t_bluetooth]));
+#ifdef ENABLE_PS4_CONTROLLER
+  mustContainAndSucceed("Settings", o, _t_ps4controller, ps4controller.unmarshal(o[_t_ps4controller]));
+#endif
   mustContainAndSucceed("Settings", o, _t_mqtt, mqtt.unmarshal(o[_t_mqtt]));
   mustContainAndSucceed("Settings", o, _t_prometheus, prometheus.unmarshal(o[_t_prometheus]));
 
@@ -185,9 +199,13 @@ void Settings::stripSecrets(const JsonObject &o) const
   web.stripSecrets(o[_t_web]);
   wifi.stripSecrets(o[_t_wifi]);
   bluetooth.stripSecrets(o[_t_bluetooth]);
+#ifdef ENABLE_PS4_CONTROLLER
+  ps4controller.stripSecrets(o[_t_ps4controller]);
+#endif
   mqtt.stripSecrets(o[_t_mqtt]);
   prometheus.stripSecrets(o[_t_prometheus]);
 }
+
 
 static bool validBluetoothAndDnsName(const String &name)
 {
@@ -397,6 +415,30 @@ void Bluetooth::stripSecrets(const JsonObject &o) const
   }
 }
 
+#ifdef ENABLE_PS4_CONTROLLER
+void PS4Controller::marshal(const JsonObject &o) const
+{
+  o[_t_enabled] = enabled;
+  o[_t_use_ps4_mac] = use_ps4_mac;
+  o[_t_ps4_mac] = ps4_mac;
+}
+
+bool PS4Controller::unmarshal(const JsonObject &o)
+{
+  enabled = o[_t_enabled];
+  use_ps4_mac = o[_t_use_ps4_mac];
+  ps4_mac = o[_t_ps4_mac].as<String>();
+
+  return true;
+}
+
+void PS4Controller::stripSecrets(const JsonObject &o) const
+{
+  stripSecret(o, _t_password, _t_has_password);
+}
+#endif
+
+
 static bool validDnsName(const String &name)
 {
   if (name == "")
@@ -479,10 +521,11 @@ void MQTT::marshal(const JsonObject &o) const
   o[_t_password] = password;
 
   o[_t_publish_status] = publishStatus;
-  o[_t_publish_format] = publishFormat;
+  o[_t_publish_format] = (publishFormat == 1 ? _t_json : (publishFormat == 2 ? _t_text : _t_both));
   o[_t_publish_interval] = publishInterval;
 
   o[_t_ha] = ha;
+  o[_t_iob] = iob;
 }
 
 bool MQTT::unmarshal(const JsonObject &o)
@@ -506,6 +549,7 @@ bool MQTT::unmarshal(const JsonObject &o)
   publishInterval = o[_t_publish_interval];
 
   ha = o[_t_ha];
+  iob = o[_t_iob];
 
   return true;
 }
@@ -557,6 +601,59 @@ void PropertiesClass::marshal(const JsonObject &o) const
   o[_t_git_time] = git_time;
   o[_t_git_tag] = git_tag;
   o[_t_uptime] = millis();
+  o[_t_bt_mac] = getBTMacAddress();
+#ifdef MOWER_TERMINAL
+  o[_t_terminal_available] = true;
+#else
+  o[_t_terminal_available] = false;
+#endif
+
 }
+
+bool PropertiesClass::initBluetooth() const
+{
+  if (!btStart()) {
+    Log(ERR, "Failed to initialize controller");
+    return false;
+  }
+ 
+  if (esp_bluedroid_init() != ESP_OK) {
+    Log(ERR, "Failed to initialize bluedroid");
+    return false;
+  }
+ 
+  if (esp_bluedroid_enable() != ESP_OK) {
+    Log(ERR, "Failed to enable bluedroid");
+    return false;
+  }
+
+  return true;
+}
+
+String PropertiesClass::getBTMacAddress() const
+{ 
+  const uint8_t* point = esp_bt_dev_get_address();
+  if (point == NULL)
+    initBluetooth();
+
+  point = esp_bt_dev_get_address();
+  if (point == NULL)
+    return "BT stack not enabled";
+
+  String mac = "";
+  for (int i = 0; i < 6; i++) {
+ 
+    char str[3];
+    sprintf(str, "%02X", (int)point[i]);
+    mac += str;
+ 
+    if (i < 5){
+      mac += ":";
+    }
+  }
+
+  return mac;
+}
+
 
 PropertiesClass ArduMower::Modem::Settings::Properties;

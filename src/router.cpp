@@ -57,6 +57,11 @@ bool Router::sendWithoutResponse(String line)
   return true;
 }
 
+bool Router::inAction()
+{
+  return (sendCommand || expectResponse);
+}
+
 void Router::loopSend()
 {
   if (!sendCommand) return;
@@ -86,15 +91,22 @@ void Router::loopReceive()
 {
   while (down.available())
   {
-    char c = down.read();
+    int c = down.read();
     if (c == -1)
       continue;
     
     lastRx = _millis();
 
-    String line = downRx.update(c);
+    String line = downRx.update((char)c);
+
     if (line == "")
       continue;
+
+    // Nach Zeilenabschluss: Zusammenfassung ignorierter Zeichen loggen
+    String badChars = downRx.getAndClearBadChars();
+    if ((!down.available()) && (badChars.length() > 0)) {
+      Log(ERR, "Reader::update::bad-character-ignored: %s", badChars.c_str());
+    }
 
     if (expectResponse)
     {

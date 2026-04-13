@@ -4,19 +4,32 @@
 #include "settings.h"
 #include "json.h"
 #include <ArduinoJson.h>
+#if __has_include("ticker.h")
+#include <ticker.h>
+#endif
 
 using namespace ArduMower::Modem::Http;
+
+#if __has_include("ticker.h")
+Ticker deferred;
+#endif
 
 UiAdapter::UiAdapter(Api::Api &api,
                      Settings::Settings &settings,
                      AsyncWebServer &server,
-                     ArduMower::Domain::Robot::StateSource &source)
-    : Common(settings), _api(api), _settings(settings), _server(server), _source(source)
+                     ArduMower::Domain::Robot::StateSource &source,
+                     ArduMower::Domain::Robot::CommandExecutor &cmd)
+    : Common(settings), _api(api), _settings(settings), _server(server), _source(source), _cmd(cmd)
+{
+}
+
+UiAdapter::~UiAdapter()
 {
 }
 
 void UiAdapter::begin()
 {
+  
   _server.on("/api/modem/info", HTTP_GET, std::bind(&UiAdapter::handleApiGetModemInfo, this, std::placeholders::_1));
   _server.on("/api/modem/status", HTTP_GET, std::bind(&UiAdapter::handleApiGetModemStatus, this, std::placeholders::_1));
 
@@ -30,8 +43,12 @@ void UiAdapter::begin()
   _server.on("/api/modem/bluetooth/reset", HTTP_POST, std::bind(&UiAdapter::handleApiResetModemBluetoothPairings, this, std::placeholders::_1));
 
   _server.on("/api/robot/desired_state", HTTP_GET, std::bind(&UiAdapter::handleApiGetRobotDesiredState, this, std::placeholders::_1));
-
+ 
   _server.onNotFound(std::bind(&UiAdapter::handleRequest, this, std::placeholders::_1));
+}
+
+void UiAdapter::loop()
+{
 }
 
 bool UiAdapter::servePath(AsyncWebServerRequest *request, const String &path)
@@ -53,7 +70,7 @@ bool UiAdapter::servePath(AsyncWebServerRequest *request, const String &path)
       }
     }
 
-    auto *response = request->beginResponse_P(200, asset->mime, asset->data, asset->size);
+    auto *response = request->beginResponse(200, asset->mime, asset->data, asset->size);
     response->addHeader("Connection", "close");
     response->addHeader("Content-Encoding", "gzip");
     response->addHeader("ETag", asset->etag);
@@ -90,7 +107,7 @@ void UiAdapter::handleApiGetModemInfo(AsyncWebServerRequest *request)
 {
   // explicitly allowed without auth
   AsyncJsonResponse *response = new AsyncJsonResponse();
-  const JsonObject &root = response->getRoot();
+  JsonObject root = response->getRoot();
   ArduMower::Modem::Settings::Properties.marshal(root);
   response->setLength();
   request->send(response);
@@ -153,9 +170,12 @@ void UiAdapter::handleApiPostModemSettings(AsyncWebServerRequest *request, JsonV
   DynamicJsonDocument doc(1024);
   uploaded.marshal(doc.to<JsonObject>());
   serializeJson(doc, *response);
+
   request->send(response);
 
-  delayedRestart();
+  #if __has_include("ticker.h")
+    deferred.once_ms(500, &UiAdapter::delayedRestart, this);
+  #endif
 }
 
 void UiAdapter::handleApiResetModemSettings(AsyncWebServerRequest *request)
@@ -176,7 +196,9 @@ void UiAdapter::handleApiResetModemSettings(AsyncWebServerRequest *request)
   serializeJson(doc, *response);
   request->send(response);
 
-  delayedRestart();
+  #if __has_include("ticker.h")
+    deferred.once_ms(500, &UiAdapter::delayedRestart, this);
+  #endif
 }
 
 void UiAdapter::handleApiGetRobotDesiredState(AsyncWebServerRequest *request)
@@ -197,12 +219,12 @@ void UiAdapter::handleApiResetModemBluetoothPairings(AsyncWebServerRequest *requ
   _api.ble->clearPairings();
   request->send(200, "application/json", "{\"result\":\"ok\"}");
 
-  delayedRestart();
+  #if __has_include("ticker.h")
+    deferred.once_ms(500, &UiAdapter::delayedRestart, this);
+  #endif
 }
 
-void UiAdapter::delayedRestart()
+void UiAdapter::delayedRestart(UiAdapter* instancePtr)
 {
-  delay(100);
-
-  _api.os.restart();
+  instancePtr->_api.os.restart();
 }

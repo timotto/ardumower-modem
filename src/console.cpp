@@ -1,9 +1,12 @@
+#ifdef ESP_MODEM_SIM
+
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <ArduinoJson.h>
 #include "console.h"
 #include "git_version.h"
 #include "../test/helper/fake_ardumower_h.h"
+#include "logToUi.h"
 
 using namespace ArduMower::Modem;
 
@@ -87,6 +90,24 @@ void Console::loopInput()
     setFakeEnabled(false);
   else if (line == "fake timeout")
     setFakeTimeout();
+  else if (line.startsWith("modem log level ")) {
+      line.replace("modem log level ", "");
+      if (line == "COMM") {
+        logToUi.modemLogLevel = COMM;
+      } else if (line == "DBG") {
+        logToUi.modemLogLevel = DBG;
+      } else if (line == "INFO") {
+        logToUi.modemLogLevel = INFO;
+      } else if (line == "WARN") {
+        logToUi.modemLogLevel = WARN;
+      } else if (line == "ERR") {
+        logToUi.modemLogLevel = ERR;
+      } else if (line == "CRIT") {
+        logToUi.modemLogLevel = CRIT;
+      } else {
+        io.printf("Unknown log level: %s\r\n", line.c_str());
+      }
+  }
   else
     printUnknown(line);
 }
@@ -194,6 +215,7 @@ void Console::printInfo()
 void Console::printStatus()
 {
   String wifiMode = "-";
+  String wifiStatus = "-";
   bool wifiSta = false;
   bool wifiAp = false;
 
@@ -201,8 +223,8 @@ void Console::printStatus()
 
   wifi_mode_t mode;
   esp_wifi_get_mode(&mode);
-  wifiSta = mode == 1 || mode == 3;
-  wifiAp = mode == 2 || mode == 3;
+  wifiSta = mode == WIFI_MODE_STA || mode == WIFI_MODE_APSTA;
+  wifiAp = mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA;
   if (mode >= 0 && mode <= 3)
     wifiMode = modes[mode];
 
@@ -213,6 +235,11 @@ void Console::printStatus()
   wifi_config_t confSta, confAp;
   esp_wifi_get_config(WIFI_IF_STA, &confSta);
   esp_wifi_get_config(WIFI_IF_AP, &confAp);
+  
+  const char *statuses[] = {"idle", "no SSID avail", "scan completed", "connected", "connect failed", "connection lost", "disconnected"};
+  wl_status_t status = WiFi.status();
+  if ((status >= 0) && (status <=6)) 
+    wifiStatus = statuses[status];
 
   if (json)
   {
@@ -232,6 +259,7 @@ void Console::printStatus()
           auto w = status.createNestedObject("wifi");
           w["mode"] = wifiMode.c_str();
           w["channel"] = wifiChannel;
+          w["status"] = wifiStatus.c_str();
           auto ap = w.createNestedObject("ap");
           if (!wifiAp)
             ap["enabled"] = false;
@@ -256,12 +284,12 @@ void Console::printStatus()
 
   title("Modem Status");
   io.printf(
-      "Uptime: %u\r\n"
+      "Uptime: %lu\r\n"
       "Heap:\r\n"
-      " Size    : %u\r\n"
-      " Free    : %u\r\n"
-      " MinFree : %u\r\n"
-      " MaxAlloc: %u\r\n",
+      " Size    : %d\r\n"
+      " Free    : %d\r\n"
+      " MinFree : %d\r\n"
+      " MaxAlloc: %d\r\n",
       millis(),
       ESP.getHeapSize(),
       ESP.getFreeHeap(),
@@ -271,9 +299,11 @@ void Console::printStatus()
   io.printf(
       "WiFi:\r\n"
       " Mode   : %s\r\n"
-      " Channel: %d\r\n",
+      " Channel: %d\r\n"
+      " Status : %s\r\n",
       wifiMode.c_str(),
-      (int)wifiChannel);
+      (int)wifiChannel,
+      wifiStatus.c_str());
 
   if (wifiAp)
   {
@@ -464,7 +494,8 @@ void Console::printHelp()
       "restart modem    restart the modem\r\n"
       "reset settings   reset modem settings to default values\r\n"
       "dump settings    print modem settings to console\r\n"
-      "load settings    read modem settings from console\r\n");
+      "load settings    read modem settings from console\r\n"
+      "modem log level COMM|DBG|INFO|WARN|ERR|CRIT   set modem log level\r\n");
 }
 
 void Console::printUnknown(String line)
@@ -501,3 +532,5 @@ static String chipIdString()
 
   return String(chipId);
 }
+
+#endif // ESP_MODEM_SIM

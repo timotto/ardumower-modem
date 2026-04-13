@@ -1,8 +1,12 @@
 <script lang="ts">
   import { Button, Select, SelectItem } from "carbon-components-svelte";
-  import IconClear from "carbon-icons-svelte/lib/CloseOutline16";
+  import IconClear from "carbon-icons-svelte/lib/CloseOutline.svelte";
+import { createEventDispatcher } from "svelte";
+import type { ChangeEventValue } from "../model";
   import type { Option } from "../model/ui";
   import { Busy } from "../stores/busy";
+    import { Invalid } from "../stores/invalid";
+    import { TextService } from "../text";
 
   export let label: string;
   export let key: string;
@@ -11,11 +15,20 @@
   export let options: Option<any>[];
   export let disabled: boolean = false;
 
+  let dispatch = createEventDispatcher<{ change: ChangeEventValue }>();
+
+  const change = (event: Event, value: any) => {
+      dispatch('change', { event: event, value: value });
+  }
+
   let dirty = false;
   $: dirty = value !== original;
 
   let labelMod = label;
   $: labelMod = dirty ? `${label} (*)` : label;
+
+  $: invalid = $Invalid === key;
+  $: invalidText = !invalid ? undefined : TextService.invalidTextFor(key);
 
   function revert() {
     value = original;
@@ -27,6 +40,7 @@
     labelText={labelMod}
     bind:selected={value}
     disabled={disabled || $Busy}
+    on:change="{(e) => change(e, value)}"
   >
     {#each options as option}
       <SelectItem text={option.label} value={option.value} />
@@ -39,12 +53,11 @@
       iconDescription="Revert changes"
       kind="ghost"
       icon={IconClear}
-      hasIconOnly={true}
     />
   {/if}
 </main>
 
-<style>
+<style lang="scss">
   main {
     display: flex;
     flex-direction: row;
